@@ -1,0 +1,53 @@
+manifest_version = 14
+id = "notes"
+name = "Notes"
+version = "0.1.19"
+description = "Lets the user read, edit and search the Markdown notes in the project's notes folder, and see or play its images, videos, audio files and PDFs"
+
+[[actions]]
+id = "root"
+title = "Show what the notes folder is, and whether the user allows its link"
+command = ["bin/sw8shop-notes", "root"]
+guide = false
+
+[[actions]]
+id = "allow"
+title = "Allow the notes folder that is a link, to the target the user saw"
+command = ["bin/sw8shop-notes", "allow"]
+guide = false
+
+[[actions]]
+id = "list"
+title = "List the notes"
+command = ["bin/sw8shop-notes", "list"]
+guide = false
+
+[[actions]]
+id = "read"
+title = "Read a note"
+command = ["bin/sw8shop-notes", "read"]
+guide = false
+
+[[actions]]
+id = "save"
+title = "Save a note"
+command = ["bin/sw8shop-notes", "save"]
+guide = false
+
+[[actions]]
+id = "part"
+title = "Read a part of a file of the project"
+command = ["bin/sw8shop-notes", "part"]
+guide = false
+
+[[actions]]
+id = "search"
+title = "Search the notes by name and text"
+command = ["bin/sw8shop-notes", "search"]
+guide = false
+
+[[actions]]
+id = "find"
+title = "Find where a link of a note leads"
+command = ["bin/sw8shop-notes", "find"]
+guide = false

@@ -1,0 +1,25 @@
+[package]
+name = "sw8-addon-notes"
+# Its own version, the same as in package/sw8shop-addon.toml.
+version = "0.1.19"
+edition = "2024"
+license-file = "LICENSE"
+publish = false
+
+[[bin]]
+name = "sw8shop-notes"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+# The files below a folder without following links, on macOS and Windows.
+sw8-platform = { git = "https://github.com/sw8shop/sw8shop.git", tag = "contract-18", features = ["folder"] }
+uuid = { version = "1", features = ["v4"] }
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+# A repository of its own, also where it is a submodule of sw8shop.
+[workspace]
