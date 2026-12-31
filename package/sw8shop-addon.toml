@@ -1,7 +1,7 @@
 manifest_version = 14
 id = "notes"
 name = "Notes"
-version = "0.1.19"
+version = "0.1.20"
 description = "Lets the user read, edit and search the Markdown notes in the project's notes folder, and see or play its images, videos, audio files and PDFs"
 
 [[actions]]

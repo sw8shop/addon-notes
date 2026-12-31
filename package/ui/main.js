@@ -89,6 +89,8 @@ function mount(root, { runAction, renderMarkdown, partUrl, reveal, picture, brow
   const dirty = (of) => !!of?.ready && of.text !== of.saved;
   // The program lists only notes and the files that the page shows.
   const isNote = (path) => path.endsWith(".md");
+  // An HTML file is shown as its page, and only read.
+  const isPage = (path) => /\.html?$/i.test(path);
   // A text field has only \n. A file with \r\n everywhere keeps it.
   const lines = (text) => text.replace(/\r\n?/g, "\n");
 
@@ -157,6 +159,100 @@ function mount(root, { runAction, renderMarkdown, partUrl, reveal, picture, brow
 
   function large(path) {
     picture({ url: partUrl("part", { path }, typeOf(path)), name: nameOf(path), path });
+  }
+
+  // An HTML file is untrusted. Its frame has no origin of its own and no script runs in it, and the page
+  // makes no network load: each picture and stylesheet of the notes folder is read in, and nothing else.
+  // Same as Files; see its page.
+  function htmlBody(of) {
+    const body = document.createElement("div");
+    body.className = "html";
+    const wait = document.createElement("p");
+    wait.className = "loading";
+    wait.textContent = "Loading…";
+    body.append(wait);
+    htmlPage(of).then(({ html, scripts }) => {
+      if (drawn?.note !== of || drawn.text !== of.text) return;
+      const frame = document.createElement("iframe");
+      frame.title = of.path;
+      frame.setAttribute("sandbox", "");
+      frame.srcdoc = html;
+      const line = document.createElement("p");
+      line.className = "scripts";
+      line.textContent = "This page has scripts. They do not run.";
+      body.replaceChildren(...(scripts ? [line] : []), frame);
+    });
+    return body;
+  }
+
+  async function htmlPage(of) {
+    const page = new DOMParser().parseFromString(of.text, "text/html");
+    const folder = dirOf(of.path);
+    const scripts = page.querySelector("script") !== null;
+    for (const style of page.querySelectorAll("style")) style.textContent = cssOf(folder, style.textContent);
+    for (const link of page.querySelectorAll('link[rel~="stylesheet" i]')) {
+      const style = page.createElement("style");
+      link.replaceWith(style);
+      const at = inFolder(folder, link.getAttribute("href"));
+      if (!at || !/\.css$/i.test(at)) continue;
+      const sheet = await call("read", at).catch(() => null);
+      style.textContent = cssOf(dirOf(at), sheet?.text ?? "");
+    }
+    for (const img of page.querySelectorAll("img[src]")) {
+      const at = inFolder(folder, img.getAttribute("src"));
+      const type = at && typeOf(at);
+      if (type?.startsWith("image/")) img.setAttribute("src", partUrl("part", { path: full(at) }, type));
+      else img.removeAttribute("src");
+    }
+    page
+      .querySelectorAll("script, base, iframe, frame, frameset, object, embed, video, audio, source, track, picture, portal, meta[http-equiv]")
+      .forEach((element) => element.remove());
+    for (const element of page.querySelectorAll("*")) {
+      for (const { name } of [...element.attributes]) {
+        const attr = name.toLowerCase();
+        if (attr.startsWith("on") || (LINK_ATTRS.has(attr) && !(attr === "src" && element.localName === "img"))) {
+          element.removeAttribute(name);
+        }
+      }
+      if (element.hasAttribute("style")) element.setAttribute("style", cssOf(folder, element.getAttribute("style")));
+    }
+    return { html: `<!doctype html>\n${page.documentElement.outerHTML}`, scripts };
+  }
+
+  // The attributes that name another file or a network address. None of them is followed.
+  const LINK_ATTRS = new Set(["href", "xlink:href", "src", "srcset", "action", "formaction", "poster", "data", "background", "ping", "codebase", "lowsrc", "dynsrc"]);
+
+  const dirOf = (path) => path.slice(0, path.lastIndexOf("/") + 1);
+
+  // The path from the notes folder that a reference names from a file of `folder`. Null when it leaves the
+  // notes folder, names a scheme or an absolute path, or is only a fragment.
+  function inFolder(folder, ref) {
+    if (!ref || /\\|^[a-z][a-z\d+.-]*:|^\//i.test(ref)) return null;
+    let clean;
+    try {
+      clean = decodeURIComponent(ref.split(/[?#]/)[0]);
+    } catch {
+      return null;
+    }
+    const names = [];
+    for (const part of (folder + clean).split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part !== "..") names.push(part);
+      else if (names.length) names.pop();
+      else return null;
+    }
+    return names.length ? names.join("/") : null;
+  }
+
+  // A stylesheet keeps no @import, a network load. Each url() names a picture of the notes folder, or nothing.
+  function cssOf(folder, css) {
+    return css
+      .replace(/@import\b[^;]*;?/gi, "")
+      .replace(/url\(\s*(["']?)([^"')]*)\1\s*\)/gi, (_, _quote, ref) => {
+        const at = inFolder(folder, ref);
+        const type = at && typeOf(at);
+        return type?.startsWith("image/") ? `url("${partUrl("part", { path: full(at) }, type)}")` : "none";
+      });
   }
 
   // A picture inside a note, by its path or by the [[name]]. The program reads only the project, so no
@@ -256,7 +352,7 @@ function mount(root, { runAction, renderMarkdown, partUrl, reveal, picture, brow
 
   function show(path, edit = false) {
     switchTo(create(path, edit));
-    (isNote(path) ? read : look)(note);
+    (isNote(path) || isPage(path) ? read : look)(note);
     render();
   }
 
@@ -629,8 +725,10 @@ function mount(root, { runAction, renderMarkdown, partUrl, reveal, picture, brow
       button.title = places.length ? label(places.at(-1).path) : "";
     }
     get("saving").textContent = note.saving ? "Saving…" : "";
-    const file = !isNote(note.path);
+    const html = isPage(note.path);
+    const file = !isNote(note.path) && !html;
     get("view").hidden = !note.ready || file;
+    get("edit").textContent = html ? "Source" : "Edit";
     get("edit").setAttribute("aria-pressed", note.edit);
     get("preview").setAttribute("aria-pressed", !note.edit);
 
@@ -643,8 +741,10 @@ function mount(root, { runAction, renderMarkdown, partUrl, reveal, picture, brow
     get("copy").hidden = get("reload").hidden = !note.conflict;
     get("copy").disabled = get("reload").disabled = note.saving;
 
+    box.readOnly = html;
     box.hidden = !note.ready || !note.edit || file;
     page.hidden = !note.ready || note.edit || file;
+    page.classList.toggle("html", html);
     // A video that leaves the page stops.
     if (media.firstChild !== (note.view ?? null)) media.replaceChildren(...(note.view ? [note.view] : []));
     media.hidden = !note.view;
@@ -658,7 +758,7 @@ function mount(root, { runAction, renderMarkdown, partUrl, reveal, picture, brow
       shown = note;
     }
     if (!page.hidden && (drawn?.note !== note || drawn.text !== note.text)) {
-      page.replaceChildren(renderMarkdown(note.text, { path: full(note.path), image, link: follow }));
+      page.replaceChildren(html ? htmlBody(note) : renderMarkdown(note.text, { path: full(note.path), image, link: follow }));
       if (drawn?.note !== note) page.scrollTop = 0;
       drawn = { note, text: note.text };
     }
@@ -931,6 +1031,10 @@ const NOTES_STYLE = `
   .link.web::after { content: "↗"; display: inline-block; margin-left: 2px; color: var(--muted); }
   .image { color: var(--muted); font-style: italic; }
 
+  .notes .page.html { padding: 0; background: #fff; overflow: hidden; }
+  .notes .page.html .html { display: flex; flex-direction: column; height: 100%; }
+  .notes .page.html iframe { flex: 1; width: 100%; border: 0; }
+  .notes .page.html .scripts, .notes .page.html .loading { margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--size-small); }
   .notes .linked { padding: 12px 16px 0; }
   .notes .linked p { margin: 0 0 12px; }
   .notes .linked .target { font-family: var(--mono); font-size: var(--size-small); overflow-wrap: anywhere; user-select: text; }

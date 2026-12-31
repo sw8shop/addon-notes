@@ -135,12 +135,14 @@ fn failed(path: &str, e: io::Error) -> Problem {
 }
 
 /// The folders and the file name of a note.
-fn parts(path: &str) -> Result<(Vec<&str>, &str)> {
+fn parts(path: &str, kind: fn(&str) -> bool) -> Result<(Vec<&str>, &str)> {
     let mut parts: Vec<&str> = path.split('/').collect();
     let too_deep = parts.len() > MOST_PARTS;
     let name = parts.pop().unwrap_or_default();
-    if too_deep || !parts.iter().all(|part| is_name(part)) || !is_note(name) {
-        return Err(invalid(format!("{path} is not a path in the notes folder that ends in .md")));
+    if too_deep || !parts.iter().all(|part| is_name(part)) || !kind(name) {
+        return Err(invalid(format!(
+            "{path} is not a path in the notes folder of a kind that Notes reads or saves"
+        )));
     }
     Ok((parts, name))
 }
@@ -154,6 +156,27 @@ fn is_name(part: &str) -> bool {
 /// A name of only `.md` would show as an empty row.
 fn is_note(name: &str) -> bool {
     name.len() > ".md".len() && name.ends_with(".md")
+}
+
+/// An HTML file is shown as its page, read only. See the page of Notes.
+fn is_page(name: &str) -> bool {
+    matches!(extension(name), Some(end) if end.eq_ignore_ascii_case("html") || end.eq_ignore_ascii_case("htm"))
+}
+
+/// A stylesheet of a page, which the page reads to show it.
+fn is_style(name: &str) -> bool {
+    matches!(extension(name), Some(end) if end.eq_ignore_ascii_case("css"))
+}
+
+/// What `read` answers: a note, or a page and its stylesheet. Only notes can be saved.
+fn is_readable(name: &str) -> bool {
+    is_note(name) || is_page(name) || is_style(name)
+}
+
+/// The extension of a name with a stem, as in `a.html`.
+fn extension(name: &str) -> Option<&str> {
+    let (stem, end) = name.rsplit_once('.')?;
+    (!stem.is_empty()).then_some(end)
 }
 
 /// Cameras write `.JPG`.
@@ -352,7 +375,9 @@ fn add(dir: Folder, prefix: &str, depth: usize, found: &mut Vec<String>) -> Resu
                     ) => {}
                 inner => add(inner.map_err(err)?, &format!("{path}/"), depth + 1, found)?,
             }
-        } else if info.kind == Kind::File && (is_note(&name) || is_shown(&name)) && plain(&dir, &name).is_ok()
+        } else if info.kind == Kind::File
+            && (is_note(&name) || is_page(&name) || is_shown(&name))
+            && plain(&dir, &name).is_ok()
         {
             found.push(path);
         }
@@ -379,7 +404,7 @@ fn inside<'a>(mut dir: Folder, path: &str, folders: impl IntoIterator<Item = &'a
 
 /// The text and its revision.
 fn read(path: &str) -> Result<(String, String)> {
-    let (folders, name) = parts(path)?;
+    let (folders, name) = parts(path, is_readable)?;
     let dir = notes()?.ok_or_else(|| failed(path, ErrorKind::NotFound.into()))?;
     let (bytes, _) = content(&inside(dir, path, folders)?, name, path)?;
     let revision = revision(&bytes);
@@ -573,7 +598,7 @@ fn base64(bytes: &[u8]) -> String {
 /// Gives the new revision. `expected` is the revision that the caller has read. `None`: there must
 /// be no such file.
 fn save(path: &str, text: &str, expected: Option<&str>) -> Result<String> {
-    let (folders, name) = parts(path)?;
+    let (folders, name) = parts(path, is_note)?;
     if text.len() > MOST_NOTE {
         return Err(invalid(format!("the text is larger than {} KiB", MOST_NOTE >> 10)));
     }

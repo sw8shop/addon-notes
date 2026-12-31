@@ -1,7 +1,7 @@
 [package]
 name = "sw8-addon-notes"
 # Its own version, the same as in package/sw8shop-addon.toml.
-version = "0.1.19"
+version = "0.1.20"
 edition = "2024"
 license-file = "LICENSE"
 publish = false
